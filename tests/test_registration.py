@@ -1,46 +1,101 @@
 import pytest
 import sqlite3
 import os
-from registration.registration import create_db, add_user, authenticate_user, display_users
+from unittest.mock import patch
 
-@pytest.fixture(scope="module")
+from registration.registration import (
+    create_db, add_user, authenticate_user, 
+    display_users, user_choice, main
+)
+
+@pytest.fixture(autouse=True)
 def setup_database():
-    """Фикстура для настройки базы данных перед тестами и её очистки после."""
+
+    db_name = 'users.db'
+ 
+    if os.path.exists(db_name):
+        os.remove(db_name)
+    
     create_db()
     yield
-    try:
-        os.remove('users.db')
-    except PermissionError:
-        pass
-
-@pytest.fixture
-def connection():
-    """Фикстура для получения соединения с базой данных и его закрытия после теста."""
-    conn = sqlite3.connect('users.db')
-    yield conn
-    conn.close()
+    
+  
+    if os.path.exists(db_name):
+        os.remove(db_name)
 
 
-def test_create_db(setup_database, connection):
-    """Тест создания базы данных и таблицы пользователей."""
-    cursor = connection.cursor()
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users';")
-    table_exists = cursor.fetchone()
-    assert table_exists, "Таблица 'users' должна существовать в базе данных."
 
-def test_add_new_user(setup_database, connection):
-    """Тест добавления нового пользователя."""
-    add_user('testuser', 'testuser@example.com', 'password123')
-    cursor = connection.cursor()
-    cursor.execute("SELECT * FROM users WHERE username='testuser';")
-    user = cursor.fetchone()
-    assert user, "Пользователь должен быть добавлен в базу данных."
+def test_add_user_success():
 
-# Возможные варианты тестов:
-"""
-Тест добавления пользователя с существующим логином.
-Тест успешной аутентификации пользователя.
-Тест аутентификации несуществующего пользователя.
-Тест аутентификации пользователя с неправильным паролем.
-Тест отображения списка пользователей.
-"""
+    result = add_user("testuser", "test@mail.com", "password123")
+    assert result is True
+
+def test_add_user_duplicate():
+
+    add_user("testuser", "test@mail.com", "password123")
+    # Пытаемся добавить такого же пользователя еще раз
+    result = add_user("testuser", "new@mail.com", "newpassword")
+    assert result is False
+
+def test_authenticate_user_success():
+
+    add_user("loginuser", "login@mail.com", "securepass")
+    assert authenticate_user("loginuser", "securepass") is True
+
+def test_authenticate_user_fail():
+
+    add_user("loginuser", "login@mail.com", "securepass")
+    assert authenticate_user("loginuser", "wrongpass") is False
+    assert authenticate_user("nouser", "securepass") is False
+
+def test_display_users(capsys):
+
+    add_user("user1", "u1@mail.com", "pass1")
+    add_user("user2", "u2@mail.com", "pass2")
+    
+    display_users()
+    
+    captured = capsys.readouterr()
+    assert "Логин: user1" in captured.out
+    assert "Электронная почта: u1@mail.com" in captured.out
+    assert "Логин: user2" in captured.out
+
+
+@patch('builtins.input', return_value='1')
+def test_user_choice(mock_input):
+
+    choice = user_choice()
+    assert choice == '1'
+
+@patch('builtins.input', side_effect=['1', 'testuser', 'password123'])
+def test_main_auth_success(mock_input, capsys):
+
+    add_user("testuser", "test@mail.com", "password123")
+    main()
+    
+    captured = capsys.readouterr()
+    assert "Авторизация успешна" in captured.out
+
+@patch('builtins.input', side_effect=['1', 'testuser', 'wrongpass'])
+def test_main_auth_fail(mock_input, capsys):
+
+    add_user("testuser", "test@mail.com", "password123")
+    main()
+    
+    captured = capsys.readouterr()
+    assert "Неверный логин или пароль" in captured.out
+
+@patch('builtins.input', side_effect=['2', 'newuser', 'new@mail.com', 'newpass'])
+def test_main_register(mock_input):
+
+    main()
+
+    assert authenticate_user("newuser", "newpass") is True
+
+@patch('builtins.input', side_effect=['3'])
+def test_main_invalid_choice(mock_input, capsys):
+
+    main()
+    
+    captured = capsys.readouterr()
+    assert "Неверный ввод" in captured.out
